@@ -1,0 +1,254 @@
+import json
+import logging
+from datetime import datetime, timezone
+from typing import AsyncGenerator
+from uuid import UUID
+from base64 import b64encode
+
+from langchain_core.messages import AIMessage, HumanMessage
+from sqlalchemy import select
+
+from app.ai.llm.gemini import get_gemini_model
+from app.ai.rag.prompts import rag_prompt
+from app.database.session import AsyncSessionLocal
+from app.models.conversation import Conversation
+from app.models.message import Message
+from app.models.project import Project
+from app.models.user import User
+from app.schemas.chat import ChatRequest
+from app.ai.rag.retriever import retrieve_relevant_chunks
+from app.ai.rag.citations import build_rag_context
+from app.ai.rag.citation_validator import validate_citation_labels
+from app.ai.multimodal.image_loader import load_chat_images
+
+logger = logging.getLogger(__name__)
+
+def see_event(event: str, data: dict) -> str:
+    """Format one Server-Sent Event."""
+    
+    return (
+        f"event: {event}\n"
+        f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+    )
+    
+def extract_text(content) -> str:
+    """Extract text from common langChain content formats. """
+    
+    if isinstance(content, str):
+        return content
+    
+    if isinstance(content, list):
+        parts = []
+        
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") == "text":
+                parts.append(block.get("text", ""))
+                
+        return "".join(parts)
+    return ""
+
+async def prepare_streaming_chat(db, current_user: User, data: ChatRequest,):
+    
+    """ Validate/create the conversation, save the user message,
+    and prepare the LangChain prompt before the HTTP stream starts."""
+    
+    if not data.content.strip():
+        raise ValueError("Message cannot be empty.")
+    
+    if data.conversation_id:
+        result = await db.execute(
+            select(Conversation).where(
+                Conversation.id == data.conversation_id,
+                Conversation.owner_id == current_user.id,
+            )
+        )
+        conversation = result.scalar_one_or_none()
+        
+        if conversation is None:
+            raise ValueError("Conversation not found.")
+        
+        if (data.project_id is not None and data.project_id != conversation.project_id):
+            raise ValueError("Conversation does not belong to this project. ")
+    
+    else:
+        if data.project_id is not None:
+            result = await db.execute(
+                select(Project).where(
+                    Project.id == data.project_id,
+                    Project.owner_id == current_user.id,
+                )
+            )
+            
+            if result.scalar_one_or_none() is None:
+                raise ValueError("Project not Found.")
+        
+        conversation = Conversation(
+            owner_id = current_user.id,
+            project_id = data.project_id,
+            title = "New Chat", 
+        )
+        db.add(conversation)
+        await db.flush()
+    
+    images = await load_chat_images(
+        db=db,
+        owner_id=current_user.id,
+        image_document_ids=data.image_document_ids,
+        conversation_id=conversation.id,
+    )
+        
+    user_message = Message(
+        conversation_id = conversation.id,
+        role="user",
+        content=data.content.strip(),
+    )
+    
+    db.add(user_message)
+    conversation.updated_at = datetime.now(timezone.utc)
+    
+    await db.commit()
+    await db.refresh(conversation)
+    
+    retrieved_chunks = await retrieve_relevant_chunks(
+        db=db,
+        owner_id=current_user.id,
+        query=data.content.strip(),
+        project_id=conversation.project_id,
+        conversation_id=conversation.id,
+        top_k=5,
+    )
+    
+    context, citations = build_rag_context(retrieved_chunks)
+    
+    history_result = await db.execute(
+        
+        select(Message)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.id != user_message.id,
+        )
+        .order_by(Message.created_at.asc(), Message.id.asc())
+    )
+    
+    stored_messages = history_result.scalars().all()
+    
+    chat_history = []
+    
+    for message in stored_messages:
+        if message.role == "user":
+             chat_history.append(HumanMessage(content=message.content))
+        elif message.role == "assistant":
+            chat_history.append(AIMessage(content=message.content))
+    
+    prompt_messages = rag_prompt.format_messages(
+        context = context or "No relevant document passages were found. ",
+        chat_history = chat_history,
+    )
+    
+    user_content = [
+        {
+            "type": "text",
+            "text": data.content.strip()
+        }
+    ]
+    for image in images:
+        user_content.append({
+            "type": "image",
+            "base64": b64encode(image["bytes"]).decode("utf-8"),
+            "mime_type": image["mime_type"],
+        })
+    
+    current_user_message = HumanMessage(content=user_content)
+    prompt_messages.append(current_user_message)
+    
+    return conversation.id, prompt_messages, citations
+
+async def save_assistant_message(conversation_id: UUID, owner_id: UUID, content: str, citations: list[dict],) -> UUID:
+    """Save the completed response useing a seperate DB session."""
+    
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(
+            select(Conversation).where(
+                Conversation.id == conversation_id,
+                Conversation.owner_id == owner_id,
+            )
+        )
+        conversation = result.scalar_one_or_none()
+        
+        if conversation is None:
+            raise ValueError("Conversation not Found .")
+        
+        message = Message(
+            conversation_id = conversation_id,
+            role = "assistant",
+            content=content,
+            metadata_json={"citations":citations},
+        )
+        
+        db.add(message)
+        conversation.updated_at = datetime.now(timezone.utc)
+        
+        await db.commit()
+        await db.refresh(message)
+        
+        return message.id
+    
+async def stream_gemini_response(conversation_id: UUID, owner_id: UUID, prompt_message: list, citations: list[dict]) -> AsyncGenerator[str, None]: 
+    """Stream Gemini text chunks and persist the complete response"""
+    
+    full_response = ""
+    
+    try:
+        model = get_gemini_model()
+        
+        yield see_event("start", {"conversation_id": str(conversation_id)}, )
+        
+        async for chunk in model.astream(prompt_message):
+            text = extract_text(chunk.content)
+            
+            if not text:
+                continue
+            full_response +=text
+            
+            yield see_event(
+                "token",
+                {
+                    "conversation_id": str(conversation_id),
+                    "content": text,
+                },
+            )
+        if not full_response:
+            raise RuntimeError("Gemini returned an empty response .")
+
+        citations = validate_citation_labels(full_response, citations)
+        
+        assistant_message_id = await save_assistant_message(
+            conversation_id=conversation_id,
+            owner_id= owner_id,
+            content= full_response,
+            citations=citations,
+        )
+        
+        yield see_event(
+            "done",
+            {
+                "conversation_id": str(conversation_id),
+                "message_id": str(assistant_message_id),
+                "citations": citations,
+            },
+        )
+        
+    except Exception:
+        logger.exception("Gemini streaming failed")
+        
+        yield see_event(
+            "error",
+            {
+                "message": (
+                    "The AI service could not complete your response. "
+                    "Your submitted message is saved; you can retry."
+                )
+            }
+        )
