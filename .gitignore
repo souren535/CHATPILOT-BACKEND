@@ -15,7 +15,7 @@ wheels/
 !.env.example
 
 # Local uploads and generated files
-storage/
+/storage/
 
 # Python tooling
 .pytest_cache/
