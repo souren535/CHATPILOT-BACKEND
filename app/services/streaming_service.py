@@ -10,6 +10,8 @@ from sqlalchemy import delete, select
 
 from app.ai.llm.gemini import get_gemini_model
 from app.ai.llm.content import extract_text_content
+from app.ai.llm.content import normalize_model_text
+from langchain_core.output_parsers import StrOutputParser
 from app.ai.rag.prompts import rag_prompt
 from app.database.session import AsyncSessionLocal
 from app.models.conversation import Conversation
@@ -247,6 +249,7 @@ async def stream_gemini_response(
     """Stream a chat response and persist the completed assistant message."""
     
     full_response = ""
+    raw_response = ""
     mcp_tools: list[dict] = []
     
     try:
@@ -286,18 +289,19 @@ async def stream_gemini_response(
             )
         else:
             model = get_gemini_model()
-            async for chunk in model.astream(prompt_message):
-                text = extract_text(chunk.content)
+            chain = model | StrOutputParser()
+            async for text in chain.astream(prompt_message):
                 if not text:
                     continue
-                full_response += text
+                raw_response += text
                 yield see_event(
                     "token",
                     {
                         "conversation_id": str(conversation_id),
-                        "content": text,
+                        "content": normalize_model_text(text),
                     },
                 )
+            full_response = normalize_model_text(raw_response)
         if not full_response:
             raise RuntimeError("Gemini returned an empty response .")
 
