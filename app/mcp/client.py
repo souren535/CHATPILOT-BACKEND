@@ -1,5 +1,5 @@
 import httpx2
-from fastmcp import client 
+from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from app.mcp.credentials import decrypt_credential
 from app.mcp.security import validate_mcp_url
@@ -71,7 +71,7 @@ def build_mcp_client(server):
         httpx_client_factory=_mcp_http_client_factory,
     )
     
-    return client(transport)
+    return Client(transport)
 
 
 def _tool_input_schema(tool):

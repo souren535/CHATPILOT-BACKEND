@@ -89,6 +89,7 @@ async def stream_chat_endpoint(data: ChatRequest, db: AsyncSession = Depends(get
             owner_id=current_user.id,
             prompt_message=prompt_messages,
             citations=citations,
+            enable_mcp=data.enable_mcp,
         ),
         media_type= "text/event-stream",
         headers={

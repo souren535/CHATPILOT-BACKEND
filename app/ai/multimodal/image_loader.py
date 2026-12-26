@@ -29,7 +29,7 @@ async def load_chat_images(
         )
     )
     
-    documents = result.scalar().all()
+    documents = result.scalars().all()
     
     if len(documents) != len(set(image_document_ids)):
         raise HTTPException(

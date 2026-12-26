@@ -102,4 +102,4 @@ async def sync_server_tools(
         ).order_by(MCPTool.name.asc())
     )    
     
-    return list(result.scalar().all())
+    return list(result.scalars().all())

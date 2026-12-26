@@ -15,7 +15,6 @@ from app.services.mcp_connection_service import (
     disconnect_mcp_server,
     check_mcp_server_health,
 )
-from app.schemas.mcp_tool import MCPToolResponse
 from app.services.mcp_tool_registry_service import sync_server_tools
 from app.schemas.mcp_tool import (
     MCPToolPermissionUpdate,
@@ -24,7 +23,6 @@ from app.schemas.mcp_tool import (
 )
 
 from app.services.mcp_tool_management_service import (
-    list_server_tools,
     list_tool_permission_audits,
     update_tool_permissions,
 )
@@ -106,22 +104,6 @@ async def sync_mcp_tools(
         server_id=server_id,
     )
     
-@router.get(
-    "/{server_id}/tools",
-    response_model=list[MCPToolResponse],
-)
-async def get_server_tools(
-    server_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    return await list_server_tools(
-        db=db,
-        owner_id=current_user.id,
-        server_id=server_id,
-    )
-
-
 @router.patch(
     "/{server_id}/tools/{tool_id}/permissions",
     response_model=MCPToolResponse,
@@ -160,7 +142,7 @@ async def get_server_tool_permission_audits(
         tool_id=tool_id,
     )
 
-@router.patch("/servers/{server_id}")
+@router.patch("/{server_id}")
 async def update_server(
   server_id: UUID,
   payload: MCPServerUpdate,
@@ -187,7 +169,7 @@ async def update_server(
     
 
 @router.delete(
-    "/servers/{server_id}",
+    "/{server_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def delete_server(
@@ -204,7 +186,7 @@ async def delete_server(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/servers/{server_id}/reconnect")
+@router.post("/{server_id}/reconnect")
 async def reconnect_server(
     server_id: UUID,
     db: AsyncSession = Depends(get_db),
@@ -217,7 +199,7 @@ async def reconnect_server(
     )
 
 
-@router.get("/servers/{server_id}/health")
+@router.get("/{server_id}/health")
 async def get_server_health(
     server_id: UUID,
     db: AsyncSession = Depends(get_db),

@@ -20,6 +20,8 @@ from app.ai.rag.retriever import retrieve_relevant_chunks
 from app.ai.rag.citations import build_rag_context
 from app.ai.rag.citation_validator import validate_citation_labels
 from app.ai.multimodal.image_loader import load_chat_images
+from app.ai.agents.mcp_graph import build_mcp_graph
+from app.ai.agents.mcp_metadata import extract_mcp_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +167,13 @@ async def prepare_streaming_chat(db, current_user: User, data: ChatRequest,):
     
     return conversation.id, prompt_messages, citations
 
-async def save_assistant_message(conversation_id: UUID, owner_id: UUID, content: str, citations: list[dict],) -> UUID:
+async def save_assistant_message(
+    conversation_id: UUID,
+    owner_id: UUID,
+    content: str,
+    citations: list[dict],
+    mcp_tools: list[dict] | None = None,
+) -> UUID:
     """Save the completed response useing a seperate DB session."""
     
     async with AsyncSessionLocal() as db:
@@ -184,7 +192,7 @@ async def save_assistant_message(conversation_id: UUID, owner_id: UUID, content:
             conversation_id = conversation_id,
             role = "assistant",
             content=content,
-            metadata_json={"citations":citations},
+            metadata_json={"citations": citations, "mcp_tools": mcp_tools or []},
         )
         
         db.add(message)
@@ -195,30 +203,60 @@ async def save_assistant_message(conversation_id: UUID, owner_id: UUID, content:
         
         return message.id
     
-async def stream_gemini_response(conversation_id: UUID, owner_id: UUID, prompt_message: list, citations: list[dict]) -> AsyncGenerator[str, None]: 
-    """Stream Gemini text chunks and persist the complete response"""
+async def stream_gemini_response(
+    conversation_id: UUID,
+    owner_id: UUID,
+    prompt_message: list,
+    citations: list[dict],
+    enable_mcp: bool = False,
+) -> AsyncGenerator[str, None]:
+    """Stream a chat response and persist the completed assistant message."""
     
     full_response = ""
+    mcp_tools: list[dict] = []
     
     try:
-        model = get_gemini_model()
-        
         yield see_event("start", {"conversation_id": str(conversation_id)}, )
-        
-        async for chunk in model.astream(prompt_message):
-            text = extract_text(chunk.content)
-            
-            if not text:
-                continue
-            full_response +=text
-            
+
+        if enable_mcp:
+            graph = await build_mcp_graph(owner_id=owner_id)
+            result = await graph.ainvoke(
+                {"messages": prompt_message},
+                config={"recursion_limit": 10},
+            )
+            messages = result.get("messages", [])
+            mcp_tools = extract_mcp_metadata(messages)
+            assistant_message = next(
+                (
+                    message for message in reversed(messages)
+                    if isinstance(message, AIMessage) and not message.tool_calls
+                ),
+                None,
+            )
+            if assistant_message is None:
+                raise RuntimeError("The MCP agent did not return a final response.")
+            full_response = extract_text(assistant_message.content)
             yield see_event(
                 "token",
                 {
                     "conversation_id": str(conversation_id),
-                    "content": text,
+                    "content": full_response,
                 },
             )
+        else:
+            model = get_gemini_model()
+            async for chunk in model.astream(prompt_message):
+                text = extract_text(chunk.content)
+                if not text:
+                    continue
+                full_response += text
+                yield see_event(
+                    "token",
+                    {
+                        "conversation_id": str(conversation_id),
+                        "content": text,
+                    },
+                )
         if not full_response:
             raise RuntimeError("Gemini returned an empty response .")
 
@@ -229,6 +267,7 @@ async def stream_gemini_response(conversation_id: UUID, owner_id: UUID, prompt_m
             owner_id= owner_id,
             content= full_response,
             citations=citations,
+            mcp_tools=mcp_tools,
         )
         
         yield see_event(

@@ -11,7 +11,10 @@ from app.models.user import User
 from app.models.mcp_server import MCPServer
 from app.models.mcp_tool import MCPTool
 from app.schemas.mcp_tool import MCPToolListResponse, MCPToolResponse, MCPToolEnableUpdate
-from app.services.mcp_tool_service import sync_mcp_tools, list_mcp_tools
+from app.services.mcp_tool_service import (
+    sync_mcp_tools,
+    list_mcp_tools as get_mcp_tool_list,
+)
 from app.schemas.mcp_tool import MCPToolPermissionUpdate
 from app.services.mcp_tool_permission_service import (
     update_mcp_tool_permissions,
@@ -33,7 +36,7 @@ async def list_mcp_tools(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-     return await list_mcp_tools(
+     return await get_mcp_tool_list(
          db,
          server_id,
          available_only,

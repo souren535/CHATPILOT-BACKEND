@@ -90,7 +90,7 @@ async def build_mcp_langchain_tools(
         )
     )
     
-    servers = list(server_result.scalar().all())
+    servers = list(server_result.scalars().all())
     tool_configs = []
     for server in servers:
         tool_result = await db.execute(
@@ -102,7 +102,7 @@ async def build_mcp_langchain_tools(
             )
         )
         
-        registered_tools = list(tool_result.scalar().all())
+        registered_tools = list(tool_result.scalars().all())
         
         for registered_tool in registered_tools:
             

@@ -63,7 +63,7 @@ async def create_mcp_server(db: AsyncSession, owner_id: UUID, payload: MCPServer
     )
     db.add(server)
     await db.commit()
-    await db.refresh()
+    await db.refresh(server)
     
     return server
 
@@ -75,7 +75,7 @@ async def list_mcp_servers(db: AsyncSession, owner_id: UUID, ) -> list[MCPServer
         ).order_by(MCPServer.created_at.desc())
     )
     
-    return list(result.scalar().all())
+    return list(result.scalars().all())
 
 
 async def update_mcp_server(
@@ -125,7 +125,7 @@ async def update_mcp_server(
         server.last_error = None
     
     await db.commit()
-    await db.refresh()
+    await db.refresh(server)
     
     return server
 
