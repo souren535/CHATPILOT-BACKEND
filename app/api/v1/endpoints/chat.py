@@ -47,6 +47,7 @@ async def chat_endpoint(
             role=assistant_message.role,
             content=assistant_message.content,
             created_at=assistant_message.created_at,
+            conversation_title=conversation.title,
             citations=(assistant_message.metadata_json or {}).get("citations", []),
         )
     
@@ -69,7 +70,7 @@ async def chat_endpoint(
 async def stream_chat_endpoint(data: ChatRequest, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     
     try:
-        conversation_id, user_message_id, prompt_messages, citations = await prepare_streaming_chat(
+        conversation_id, user_message_id, conversation_title, prompt_messages, citations = await prepare_streaming_chat(
             db=db,
             current_user=current_user,
             data=data
@@ -96,6 +97,7 @@ async def stream_chat_endpoint(data: ChatRequest, db: AsyncSession = Depends(get
             citations=citations,
             enable_mcp=data.enable_mcp,
             user_message_id=user_message_id,
+            conversation_title=conversation_title,
         ),
         media_type= "text/event-stream",
         headers={

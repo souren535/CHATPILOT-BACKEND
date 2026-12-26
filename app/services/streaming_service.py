@@ -22,6 +22,7 @@ from app.ai.rag.citation_validator import validate_citation_labels
 from app.ai.multimodal.image_loader import load_chat_images
 from app.ai.agents.mcp_graph import build_mcp_graph
 from app.ai.agents.mcp_metadata import extract_mcp_metadata
+from app.services.conversation_service import title_from_first_message
 
 logger = logging.getLogger(__name__)
 
@@ -92,11 +93,23 @@ async def prepare_streaming_chat(db, current_user: User, data: ChatRequest,):
         conversation = Conversation(
             owner_id = current_user.id,
             project_id = data.project_id,
-            title = "New Chat", 
+            title = title_from_first_message(data.content),
         )
         db.add(conversation)
         await db.flush()
     
+    if conversation.title == "New Chat":
+        first_message_result = await db.execute(
+            select(Message.id)
+            .where(
+                Message.conversation_id == conversation.id,
+                Message.role == "user",
+            )
+            .limit(1)
+        )
+        if first_message_result.scalar_one_or_none() is None:
+            conversation.title = title_from_first_message(data.content)
+
     images = await load_chat_images(
         db=db,
         owner_id=current_user.id,
@@ -197,7 +210,7 @@ async def prepare_streaming_chat(db, current_user: User, data: ChatRequest,):
     current_user_message = HumanMessage(content=user_content)
     prompt_messages.append(current_user_message)
     
-    return conversation.id, user_message.id, prompt_messages, citations
+    return conversation.id, user_message.id, conversation.title, prompt_messages, citations
 
 async def save_assistant_message(
     conversation_id: UUID,
@@ -242,6 +255,7 @@ async def stream_gemini_response(
     citations: list[dict],
     enable_mcp: bool = False,
     user_message_id: UUID | None = None,
+    conversation_title: str | None = None,
 ) -> AsyncGenerator[str, None]:
     """Stream a chat response and persist the completed assistant message."""
     
@@ -253,6 +267,7 @@ async def stream_gemini_response(
             "start",
             {
                 "conversation_id": str(conversation_id),
+                "title": conversation_title,
                 "user_message_id": str(user_message_id) if user_message_id else None,
             },
         )

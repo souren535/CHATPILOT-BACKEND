@@ -29,6 +29,7 @@ class ChatCitation(BaseModel):
 
 class ChatResponse(BaseModel):
     conversation_id: UUID
+    conversation_title: str | None = None
     message_id: UUID
     role: str
     content: str

@@ -11,6 +11,15 @@ from app.schemas.conversation import (
     ConversationUpdate,
 )
 
+
+def title_from_first_message(content: str) -> str:
+    """Create a concise conversation title from the first user message."""
+    normalized = " ".join(content.split())
+    if len(normalized) <= 60:
+        return normalized
+    return normalized[:57].rstrip() + "..."
+
+
 async def create_conversation(
     
 db: AsyncSession, current_user: User, data: ConversationCreate
@@ -79,12 +88,10 @@ async def update_conversation(
     
     await db.commit()
     await db.refresh(conversation)
-    
-    return conversation   
+
+    return conversation
 
 
 async def delete_conversation(db: AsyncSession, conversation: Conversation) -> None:
     await db.delete(conversation)
     await db.commit()
-     
-        

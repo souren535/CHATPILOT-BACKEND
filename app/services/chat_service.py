@@ -23,6 +23,7 @@ from app.models.user import User
 from app.ai.llm.chat_model import get_chat_model
 from app.schemas.chat import ChatRequest
 from app.ai.agents.mcp_metadata import extract_mcp_metadata
+from app.services.conversation_service import title_from_first_message
 
 async def send_chat_message(
    
@@ -66,12 +67,24 @@ async def send_chat_message(
          conversation = Conversation(
                 owner_id=current_user.id,
                 project_id=data.project_id,
-                title="New Chat",
+                title=title_from_first_message(data.content),
             )
          db.add(conversation)
          await db.flush()
          
      try:
+        if conversation.title == "New Chat":
+            first_message_result = await db.execute(
+                select(Message.id)
+                .where(
+                    Message.conversation_id == conversation.id,
+                    Message.role == "user",
+                )
+                .limit(1)
+            )
+            if first_message_result.scalar_one_or_none() is None:
+                conversation.title = title_from_first_message(data.content)
+
         images = await load_chat_images(
             db=db,
             owner_id=current_user.id,
