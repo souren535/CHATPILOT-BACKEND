@@ -20,7 +20,7 @@ class Settings(BaseSettings):
 
      JWT_SECRET_KEY: str
      JWT_ALGORITHM: str 
-     ACCESS_TOKEN_EXPIRE_MINUTES: int 
+     ACCESS_TOKEN_EXPIRE_MINUTES: int = 10080
      UPLOAD_DIR: str = "./storage/uploads"
      MAX_UPLOAD_SIZE_MB: int = 10
      TAVILY_API_KEY: str
