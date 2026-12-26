@@ -30,6 +30,13 @@ class Settings(BaseSettings):
      MCP_ENCRYPTION_KEY: str
      MCP_ALLOWED_HOSTS: str = ""
 
+     @field_validator("GEMINI_MODEL", mode="before")
+     @classmethod
+     def _normalize_gemini_model(cls, value: str) -> str:
+          if not isinstance(value, str):
+               return value
+          return value.strip().strip("'\"").strip()
+
      @field_validator("DATABASE_URL", mode="before")
      @classmethod
      def _normalize_database_url(cls, value: str) -> str:
