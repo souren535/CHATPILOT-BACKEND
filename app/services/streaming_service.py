@@ -6,7 +6,7 @@ from uuid import UUID
 from base64 import b64encode
 
 from langchain_core.messages import AIMessage, HumanMessage
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.ai.llm.gemini import get_gemini_model
 from app.ai.rag.prompts import rag_prompt
@@ -59,6 +59,9 @@ async def prepare_streaming_chat(db, current_user: User, data: ChatRequest,):
     if not data.content.strip():
         raise ValueError("Message cannot be empty.")
     
+    if data.edit_message_id is not None and data.conversation_id is None:
+        raise ValueError("conversation_id is required when editing a message.")
+
     if data.conversation_id:
         result = await db.execute(
             select(Conversation).where(
@@ -101,13 +104,42 @@ async def prepare_streaming_chat(db, current_user: User, data: ChatRequest,):
         conversation_id=conversation.id,
     )
         
-    user_message = Message(
-        conversation_id = conversation.id,
-        role="user",
-        content=data.content.strip(),
-    )
-    
-    db.add(user_message)
+    if data.edit_message_id is not None:
+        user_message_result = await db.execute(
+            select(Message).where(
+                Message.id == data.edit_message_id,
+                Message.conversation_id == conversation.id,
+                Message.role == "user",
+            )
+        )
+        user_message = user_message_result.scalar_one_or_none()
+        if user_message is None:
+            raise ValueError("User message not found in this conversation.")
+
+        ordered_result = await db.execute(
+            select(Message.id)
+            .where(
+                Message.conversation_id == conversation.id,
+                Message.created_at >= user_message.created_at,
+            )
+            .order_by(Message.created_at.asc(), Message.id.asc())
+        )
+        ordered_ids = list(ordered_result.scalars().all())
+        following_ids = ordered_ids[ordered_ids.index(user_message.id) + 1:]
+        if following_ids:
+            await db.execute(
+                delete(Message).where(Message.id.in_(following_ids))
+            )
+        user_message.content = data.content.strip()
+        user_message.metadata_json = None
+    else:
+        user_message = Message(
+            conversation_id=conversation.id,
+            role="user",
+            content=data.content.strip(),
+        )
+        db.add(user_message)
+
     conversation.updated_at = datetime.now(timezone.utc)
     
     await db.commit()
@@ -165,7 +197,7 @@ async def prepare_streaming_chat(db, current_user: User, data: ChatRequest,):
     current_user_message = HumanMessage(content=user_content)
     prompt_messages.append(current_user_message)
     
-    return conversation.id, prompt_messages, citations
+    return conversation.id, user_message.id, prompt_messages, citations
 
 async def save_assistant_message(
     conversation_id: UUID,
@@ -209,6 +241,7 @@ async def stream_gemini_response(
     prompt_message: list,
     citations: list[dict],
     enable_mcp: bool = False,
+    user_message_id: UUID | None = None,
 ) -> AsyncGenerator[str, None]:
     """Stream a chat response and persist the completed assistant message."""
     
@@ -216,7 +249,13 @@ async def stream_gemini_response(
     mcp_tools: list[dict] = []
     
     try:
-        yield see_event("start", {"conversation_id": str(conversation_id)}, )
+        yield see_event(
+            "start",
+            {
+                "conversation_id": str(conversation_id),
+                "user_message_id": str(user_message_id) if user_message_id else None,
+            },
+        )
 
         if enable_mcp:
             graph = await build_mcp_graph(owner_id=owner_id)
@@ -279,7 +318,7 @@ async def stream_gemini_response(
             },
         )
         
-    except Exception:
+    except Exception as exc:
         logger.exception("Gemini streaming failed")
         
         yield see_event(
@@ -287,7 +326,11 @@ async def stream_gemini_response(
             {
                 "message": (
                     "The AI service could not complete your response. "
-                    "Your submitted message is saved; you can retry."
-                )
+                    "Your submitted message is saved; you can retry or edit it."
+                ),
+                "conversation_id": str(conversation_id),
+                "user_message_id": str(user_message_id) if user_message_id else None,
+                "error_type": type(exc).__name__,
+                "retryable": True,
             }
         )

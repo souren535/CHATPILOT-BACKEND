@@ -30,6 +30,11 @@ async def chat_endpoint(
 ):
     
     try:
+        if data.edit_message_id is not None:
+            raise HTTPException(
+                status_code=400,
+                detail="Message edits must be sent through /chat/stream.",
+            )
         conversation, assistant_message = await send_chat_message(
             db=db,
             current_user=current_user,
@@ -64,7 +69,7 @@ async def chat_endpoint(
 async def stream_chat_endpoint(data: ChatRequest, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     
     try:
-        conversation_id, prompt_messages, citations = await prepare_streaming_chat(
+        conversation_id, user_message_id, prompt_messages, citations = await prepare_streaming_chat(
             db=db,
             current_user=current_user,
             data=data
@@ -90,6 +95,7 @@ async def stream_chat_endpoint(data: ChatRequest, db: AsyncSession = Depends(get
             prompt_message=prompt_messages,
             citations=citations,
             enable_mcp=data.enable_mcp,
+            user_message_id=user_message_id,
         ),
         media_type= "text/event-stream",
         headers={

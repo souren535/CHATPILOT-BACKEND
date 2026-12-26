@@ -7,6 +7,7 @@ class ChatRequest(BaseModel):
     content: str = Field(min_length=1, max_length=50000)
     conversation_id: UUID | None = None
     project_id: UUID | None = None
+    edit_message_id: UUID | None = None
     image_document_ids: list[UUID] = Field(
         default_factory=list,
         max_length=5,
