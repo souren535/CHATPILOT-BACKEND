@@ -24,6 +24,7 @@ from app.ai.llm.chat_model import get_chat_model
 from app.schemas.chat import ChatRequest
 from app.ai.agents.mcp_metadata import extract_mcp_metadata
 from app.services.conversation_service import title_from_first_message
+from app.ai.llm.content import extract_text_content
 
 async def send_chat_message(
    
@@ -222,8 +223,9 @@ async def send_chat_message(
             assistant_response = await model.ainvoke(prompt_messages)
             assistant_content = assistant_response.content
             
-        if not isinstance(assistant_content, str):
-            assistant_content = str(assistant_content)
+        assistant_content = extract_text_content(assistant_content)
+        if not assistant_content.strip():
+            raise RuntimeError("The AI model returned no readable text.")
 
         citations = validate_citation_labels(assistant_content, citations)
             

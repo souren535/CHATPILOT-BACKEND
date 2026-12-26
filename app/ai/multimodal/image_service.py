@@ -1,5 +1,6 @@
 from langchain_core.messages import HumanMessage
 from app.ai.llm.gemini import get_gemini_model
+from app.ai.llm.content import extract_text_content
 
 async def analyze_image(image_bytes: bytes, mime_type:str, question: str) -> str:
     
@@ -36,13 +37,4 @@ async def analyze_image(image_bytes: bytes, mime_type:str, question: str) -> str
     
     model = get_gemini_model()
     response = await model.ainvoke([message])
-    if isinstance(response.content, str):
-        return response.content
-    
-    text_parts = []
-    
-    for block in response.content:
-        if isinstance(block, dict) and block.get("type") == "text":
-            text_parts.append(block.get("text",""))
-            
-    return "\n".join(text_parts)
+    return extract_text_content(response.content)

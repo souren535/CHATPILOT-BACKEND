@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import delete, select
 
 from app.ai.llm.gemini import get_gemini_model
+from app.ai.llm.content import extract_text_content
 from app.ai.rag.prompts import rag_prompt
 from app.database.session import AsyncSessionLocal
 from app.models.conversation import Conversation
@@ -35,22 +36,8 @@ def see_event(event: str, data: dict) -> str:
     )
     
 def extract_text(content) -> str:
-    """Extract text from common langChain content formats. """
-    
-    if isinstance(content, str):
-        return content
-    
-    if isinstance(content, list):
-        parts = []
-        
-        for block in content:
-            if isinstance(block, str):
-                parts.append(block)
-            elif isinstance(block, dict) and block.get("type") == "text":
-                parts.append(block.get("text", ""))
-                
-        return "".join(parts)
-    return ""
+    """Compatibility wrapper for extracting readable model response text."""
+    return extract_text_content(content)
 
 async def prepare_streaming_chat(db, current_user: User, data: ChatRequest,):
     
@@ -329,6 +316,7 @@ async def stream_gemini_response(
             {
                 "conversation_id": str(conversation_id),
                 "message_id": str(assistant_message_id),
+                "content": full_response,
                 "citations": citations,
             },
         )

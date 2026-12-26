@@ -5,6 +5,7 @@ from langchain_core.messages import HumanMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from app.core.config import settings
+from app.ai.llm.content import extract_text_content
 
 def get_visoin_model():
     return ChatGoogleGenerativeAI(
@@ -53,4 +54,4 @@ async def analyze_image(
     
     response = await model.ainvoke([message])
     
-    return response.content
+    return extract_text_content(response.content)

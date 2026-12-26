@@ -19,6 +19,8 @@ Rules:
 - Do not claim that an operation succeeded unless the tool confirms it.
 - If no available tool can complete the request, explain the limitation.
 - Give the user a clear and concise response.
+- When useful, format with standard Markdown. Do not escape Markdown markers
+  with backslashes, use HTML entities for spaces, or add backslashes at line ends.
 """
 
 def make_mcp_agent_node(tools):

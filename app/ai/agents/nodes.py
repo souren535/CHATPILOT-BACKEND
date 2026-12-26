@@ -2,6 +2,7 @@ from app.ai.agents.state import ResearchState
 from app.ai.rag.retriever import retrieve_relevant_chunks
 from app.ai.rag.citations import build_rag_context
 from app.ai.llm.gemini import get_gemini_model
+from app.ai.llm.content import extract_text_content
 from app.database.session import AsyncSessionLocal
 from app.services.web_research_service import search_web
 
@@ -79,9 +80,7 @@ USER QUESTION:
 """
 
     response = await get_gemini_model().ainvoke(prompt)
-    answer = response.content
-    if not isinstance(answer, str):
-        answer = str(answer)
+    answer = extract_text_content(response.content)
 
     return {
         "answer": answer,

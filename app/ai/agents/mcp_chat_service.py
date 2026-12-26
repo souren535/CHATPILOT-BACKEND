@@ -3,6 +3,7 @@ from uuid import UUID
 from langchain_core.messages import HumanMessage, AIMessage
 
 from app.ai.agents.mcp_graph import build_mcp_graph
+from app.ai.llm.content import extract_text_content
 
 async def run_mcp_agent(
     owner_id: UUID,
@@ -32,9 +33,8 @@ async def run_mcp_agent(
     
     for message in reversed(final_messages):
         if isinstance(message, AIMessage):
-            content = message.content
-            if isinstance(content, str):
+            content = extract_text_content(message.content)
+            if content:
                 return content
-            return str(content)
     
     return "I couldn't generate a final response from the MCP agent."
