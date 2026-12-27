@@ -79,14 +79,15 @@ async def process_document(
         )
         
         if not pages:
-            raise ValueError(
-                "No readable text found in this document ."
-            )
+            raise HTTPException(
+        422,
+        "No readable text found. This PDF may be a scan. Try a PDF with selectable text.",
+    )
         
         chunks = await run_in_threadpool(chunk_pages, pages)
         
         if not chunks:
-            raise ValueError("Document produced no text chunks. ")
+            raise HTTPException(422, "Could not split this document into searchable text.")
         
         await db.execute(
             delete(DocumentChunk).where(
