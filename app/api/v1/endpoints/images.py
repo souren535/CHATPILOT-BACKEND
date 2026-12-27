@@ -9,6 +9,7 @@ from app.api.deps import get_current_user
 from app.database.session import get_db
 from app.models.user import User
 from app.schemas.multimodal import ImageAnalysisResponse
+from app.schemas.document import DocumentResponse
 from app.services.image_service import create_image_document, verify_image_scope
 
 router = APIRouter(prefix="/uploads/images", tags=["Image Analysis"])
@@ -50,6 +51,26 @@ async def analyze_uploaded_image(
             mime_type=mime_type,
             question=question,
             answer=answer,
+        )
+    finally:
+        await file.close()
+
+@router.post("", response_model=DocumentResponse, status_code=201)
+async def upload_image(
+    file: UploadFile = File(...),
+    project_id: UUID | None = Form(default=None),
+    conversation_id: UUID | None = Form(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        await validate_image(file)
+        return await create_image_document(
+            db=db,
+            current_user=current_user,
+            file=file,
+            project_id=project_id,
+            conversation_id=conversation_id,
         )
     finally:
         await file.close()

@@ -11,6 +11,7 @@ from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.ai.rag.text_extractor import extract_document_text
 from app.ai.rag.chunker import chunk_pages
+from app.ai.rag.ocr import ocr_pdf
 
 async def process_document(
     db: AsyncSession, 
@@ -77,6 +78,9 @@ async def process_document(
             file_path,
             document.mime_type
         )
+
+        if not pages and document.mime_type == "application/pdf":
+            pages = await run_in_threadpool(ocr_pdf, file_path)
         
         if not pages:
             raise HTTPException(
