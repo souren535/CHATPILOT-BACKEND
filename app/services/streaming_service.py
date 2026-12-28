@@ -327,14 +327,23 @@ async def stream_gemini_response(
         
     except Exception as exc:
         logger.exception("Gemini streaming failed")
+
+        if type(exc).__name__ == "GoogleRateLimitError":
+            user_message = (
+                "The AI service has reached its current usage limit. "
+                "Please try again later, after the quota resets. "
+                "Your submitted message is saved; you can retry or edit it."
+            )
+        else:
+            user_message = (
+                "The AI service could not complete your response. "
+                "Your submitted message is saved; you can retry or edit it."
+            )
         
         yield see_event(
             "error",
             {
-                "message": (
-                    "The AI service could not complete your response. "
-                    "Your submitted message is saved; you can retry or edit it."
-                ),
+                "message": user_message,
                 "conversation_id": str(conversation_id),
                 "user_message_id": str(user_message_id) if user_message_id else None,
                 "error_type": type(exc).__name__,
