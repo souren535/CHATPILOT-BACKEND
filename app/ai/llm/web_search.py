@@ -29,7 +29,7 @@ async def stream_with_search(model, messages):
     
     yield "search", True
     results, sources = [], {}
-    for call in reply.tool_callls:
+    for call in reply.tool_calls:
         found = await search_web(call["args"]["query"])
         sources.update({r["url"]: r["title"] or r["url"] for r in found["results"]})
         results.append(ToolMessage(
