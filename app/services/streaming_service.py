@@ -8,7 +8,7 @@ from base64 import b64encode
 from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import delete, select
 
-from app.ai.llm.gemini import get_gemini_model
+from app.ai.llm.gemini import get_stream_model
 from app.ai.llm.web_search import stream_with_search
 from app.ai.llm.content import extract_text_content
 from app.ai.llm.content import normalize_model_text
@@ -300,7 +300,7 @@ async def stream_gemini_response(
                 },
             )
         elif enable_web_search:
-            async for kind, value in stream_with_search(get_gemini_model(), prompt_message):
+            async for kind, value in stream_with_search(get_stream_model(), prompt_message):
                 if kind == "search":
                     yield see_event("search", {"active": value})
                 else:
@@ -308,7 +308,7 @@ async def stream_gemini_response(
                     yield see_event("token", {"conversation_id": str(conversation_id), "content": value})
             full_response = normalize_model_text(raw_response)
         else:
-            model = get_gemini_model()
+            model = get_stream_model()
             chain = model | StrOutputParser()
             async for text in chain.astream(prompt_message):
                 if not text:
