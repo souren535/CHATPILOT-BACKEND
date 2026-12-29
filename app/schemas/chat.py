@@ -17,7 +17,7 @@ class ChatRequest(BaseModel):
         max_length=2,
     )
     enable_mcp: bool = False
-    enable_web_search: bool = False
+    enable_web_search: bool = True
     
     
 class ChatCitation(BaseModel):
