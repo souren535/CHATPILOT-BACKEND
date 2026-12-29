@@ -178,9 +178,19 @@ async def prepare_streaming_chat(db, current_user: User, data: ChatRequest,):
         elif message.role == "assistant":
             chat_history.append(AIMessage(content=message.content))
     
+    project_instructions = None
+    if conversation.project_id is not None:
+        project_instructions = await db.scalar(
+            select(Project.instructions).where(
+                Project.id == conversation.project_id,
+                Project.owner_id == current_user.id,
+            )
+        )
+
     prompt_messages = rag_prompt.format_messages(
         context = context or "No relevant document passages were found. ",
         chat_history = chat_history,
+        project_instructions=project_instructions or "No project-specific instructions.",
     )
     
     user_content = [

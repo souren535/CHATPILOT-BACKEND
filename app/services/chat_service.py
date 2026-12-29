@@ -187,9 +187,19 @@ async def send_chat_message(
             )
         )
 
+        project_instructions = None
+        if conversation.project_id is not None:
+            project_instructions = await db.scalar(
+                select(Project.instructions).where(
+                    Project.id == conversation.project_id,
+                    Project.owner_id == current_user.id,
+                )
+            )
+
         prompt_messages = rag_prompt.format_messages(
             context=prompt_context,
             chat_history=chat_history,
+            project_instructions=project_instructions or "No project-specific instructions.",
         )
         prompt_messages.append(HumanMessage(content=final_prompt))
         mcp_tool_metadata = []
