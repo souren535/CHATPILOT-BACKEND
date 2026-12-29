@@ -17,6 +17,7 @@ class ChatRequest(BaseModel):
         max_length=2,
     )
     enable_mcp: bool = False
+    enable_web_search: bool = False
     
     
 class ChatCitation(BaseModel):
@@ -36,3 +37,4 @@ class ChatResponse(BaseModel):
     created_at: datetime
     citations: list[ChatCitation] = Field(default_factory=list)
     
+

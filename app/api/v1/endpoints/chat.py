@@ -96,6 +96,7 @@ async def stream_chat_endpoint(data: ChatRequest, db: AsyncSession = Depends(get
             prompt_message=prompt_messages,
             citations=citations,
             enable_mcp=data.enable_mcp,
+            enable_web_search=data.enable_web_search,
             user_message_id=user_message_id,
             conversation_title=conversation_title,
         ),

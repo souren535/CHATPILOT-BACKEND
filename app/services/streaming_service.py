@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import delete, select
 
 from app.ai.llm.gemini import get_gemini_model
+from app.ai.llm.web_search import stream_with_search
 from app.ai.llm.content import extract_text_content
 from app.ai.llm.content import normalize_model_text
 from langchain_core.output_parsers import StrOutputParser
@@ -253,6 +254,7 @@ async def stream_gemini_response(
     prompt_message: list,
     citations: list[dict],
     enable_mcp: bool = False,
+    enable_web_search: bool = False,
     user_message_id: UUID | None = None,
     conversation_title: str | None = None,
 ) -> AsyncGenerator[str, None]:
@@ -297,6 +299,14 @@ async def stream_gemini_response(
                     "content": full_response,
                 },
             )
+        elif enable_web_search:
+            async for kind, value in stream_with_search(get_gemini_model(), prompt_message):
+                if kind == "search":
+                    yield see_event("search", {"active": value})
+                else:
+                    raw_response += value
+                    yield see_event("token", {"conversation_id": str(conversation_id), "content": value})
+            full_response = normalize_model_text(raw_response)
         else:
             model = get_gemini_model()
             chain = model | StrOutputParser()
